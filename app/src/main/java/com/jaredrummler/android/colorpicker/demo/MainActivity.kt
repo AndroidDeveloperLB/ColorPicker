@@ -13,87 +13,76 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package com.jaredrummler.android.colorpicker.demo
 
-package com.jaredrummler.android.colorpicker.demo;
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.util.Log
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import com.jaredrummler.android.colorpicker.ColorPickerDialog
+import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
 
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
-import android.graphics.Color;
-import android.net.Uri;
-import android.os.Bundle;
-import android.util.Log;
-import android.view.Menu;
-import android.view.MenuItem;
-import android.widget.Toast;
+class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
 
-import androidx.appcompat.app.AppCompatActivity;
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    if (savedInstanceState == null) {
+      supportFragmentManager.beginTransaction().add(android.R.id.content, DemoFragment()).commit()
+    }
+  }
 
-import com.jaredrummler.android.colorpicker.ColorPickerDialog;
-import com.jaredrummler.android.colorpicker.ColorPickerDialogListener;
+  override fun onCreateOptionsMenu(menu: Menu): Boolean {
+    menuInflater.inflate(R.menu.main, menu)
+    return true
+  }
 
-public class MainActivity extends AppCompatActivity implements ColorPickerDialogListener {
-
-    private static final String TAG = "MainActivity";
-
-    // Give your color picker dialog unique IDs if you have multiple dialogs.
-    private static final int DIALOG_ID = 0;
-
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        if (savedInstanceState == null) {
-            getSupportFragmentManager().beginTransaction().add(android.R.id.content, new DemoFragment()).commit();
+  override fun onOptionsItemSelected(item: MenuItem): Boolean {
+    when (item.itemId) {
+      R.id.menu_color_picker_dialog -> {
+        ColorPickerDialog.newBuilder()
+            .setDialogType(ColorPickerDialog.TYPE_PRESETS)
+            .setDialogId(DIALOG_ID)
+            .setColor(Color.BLACK)
+            .setAllowPresets(true)
+            .setShowColorShades(false)
+            .setAllowCustom(true)
+            .setShowAlphaSlider(true)
+            .setCustomButtonText(R.string.test)
+            .setSelectedButtonText(R.string.test2)
+            .setPresetsButtonText(R.string.test3)
+            .show(this)
+        return true
+      }
+      R.id.menu_github -> {
+        try {
+          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/jaredrummler/ColorPicker")))
+        } catch (_: ActivityNotFoundException) {
         }
+        return true
+      }
     }
+    return super.onOptionsItemSelected(item)
+  }
 
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.main, menu);
-        return true;
+  override fun onColorSelected(dialogId: Int, color: Int) {
+    Log.d(TAG, "onColorSelected() called with: dialogId = [$dialogId], color = [$color]")
+    if (dialogId == DIALOG_ID) {
+      Toast.makeText(this@MainActivity, "Selected Color: #" + Integer.toHexString(color), Toast.LENGTH_SHORT).show()
     }
+  }
 
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        int itemId = item.getItemId();
-        if (itemId == R.id.menu_color_picker_dialog) {
-            ColorPickerDialog.newBuilder()
-                    .setDialogType(ColorPickerDialog.TYPE_PRESETS)
-                    .setDialogId(DIALOG_ID)
-                    .setColor(Color.BLACK)
-                    .setAllowPresets(true)
-                    .setShowColorShades(false)
-                    .setAllowCustom(true)
-                    .setShowAlphaSlider(true)
-                    .setCustomButtonText(R.string.test)
-                    .setSelectedButtonText(R.string.test2)
-                    .setPresetsButtonText(R.string.test3)
-                    .show(this);
-            return true;
-        } else if (itemId == R.id.menu_github) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/jaredrummler/ColorPicker")));
-            } catch (ActivityNotFoundException ignored) {
-            }
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
+  override fun onDialogDismissed(dialogId: Int) {
+    Log.d(TAG, "onDialogDismissed() called with: dialogId = [$dialogId]")
+  }
 
-    @Override
-    public void onColorSelected(int dialogId, int color) {
-        Log.d(TAG, "onColorSelected() called with: dialogId = [" + dialogId + "], color = [" + color + "]");
-        switch (dialogId) {
-            case DIALOG_ID:
-                // We got result from the dialog that is shown when clicking on the icon in the action bar.
-                Toast.makeText(MainActivity.this, "Selected Color: #" + Integer.toHexString(color), Toast.LENGTH_SHORT).show();
-                break;
-        }
-    }
-
-    @Override
-    public void onDialogDismissed(int dialogId) {
-        Log.d(TAG, "onDialogDismissed() called with: dialogId = [" + dialogId + "]");
-    }
-
+  companion object {
+    private const val TAG = "MainActivity"
+    private const val DIALOG_ID = 0
+  }
 }

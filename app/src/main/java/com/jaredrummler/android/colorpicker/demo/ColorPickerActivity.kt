@@ -13,68 +13,68 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package com.jaredrummler.android.colorpicker.demo
 
-package com.jaredrummler.android.colorpicker.demo;
+import android.graphics.PixelFormat
+import android.os.Bundle
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.preference.PreferenceManager
+import com.jaredrummler.android.colorpicker.ColorPanelView
+import com.jaredrummler.android.colorpicker.ColorPickerView
+import com.jaredrummler.android.colorpicker.ColorPickerView.OnColorChangedListener
 
-import android.content.SharedPreferences;
-import android.graphics.PixelFormat;
-import android.os.Bundle;
-import android.view.View;
-import android.widget.Button;
-import android.widget.LinearLayout;
+class ColorPickerActivity : AppCompatActivity(), OnColorChangedListener, View.OnClickListener {
 
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.preference.PreferenceManager;
+  private lateinit var colorPickerView: ColorPickerView
+  private lateinit var newColorPanelView: ColorPanelView
 
-import com.jaredrummler.android.colorpicker.ColorPanelView;
-import com.jaredrummler.android.colorpicker.ColorPickerView;
-import com.jaredrummler.android.colorpicker.ColorPickerView.OnColorChangedListener;
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    window.setFormat(PixelFormat.RGBA_8888)
 
-public class ColorPickerActivity extends AppCompatActivity implements OnColorChangedListener, View.OnClickListener {
+    setContentView(R.layout.activity_color_picker)
 
-  private ColorPickerView colorPickerView;
-  private ColorPanelView newColorPanelView;
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    val initialColor = prefs.getInt("color_3", 0xFF000000.toInt())
 
-  @Override protected void onCreate(Bundle savedInstanceState) {
-    super.onCreate(savedInstanceState);
-    getWindow().setFormat(PixelFormat.RGBA_8888);
+    colorPickerView = findViewById(com.jaredrummler.android.colorpicker.R.id.cpv_color_picker_view)
+    val colorPanelView = findViewById<ColorPanelView>(com.jaredrummler.android.colorpicker.R.id.cpv_color_panel_old)
+    newColorPanelView = findViewById(com.jaredrummler.android.colorpicker.R.id.cpv_color_panel_new)
 
-    setContentView(R.layout.activity_color_picker);
+    val btnOK = findViewById<Button>(R.id.okButton)
+    val btnCancel = findViewById<Button>(R.id.cancelButton)
 
-    SharedPreferences prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this);
-    int initialColor = prefs.getInt("color_3", 0xFF000000);
+    (colorPanelView.parent as LinearLayout).setPadding(
+        colorPickerView.paddingLeft, 0,
+        colorPickerView.paddingRight, 0
+    )
 
-    colorPickerView = (ColorPickerView) findViewById(com.jaredrummler.android.colorpicker.R.id.cpv_color_picker_view);
-    ColorPanelView colorPanelView = (ColorPanelView) findViewById(com.jaredrummler.android.colorpicker.R.id.cpv_color_panel_old);
-    newColorPanelView = (ColorPanelView) findViewById(com.jaredrummler.android.colorpicker.R.id.cpv_color_panel_new);
+    colorPickerView.setOnColorChangedListener(this)
+    colorPickerView.setColor(initialColor, true)
+    colorPanelView.color = initialColor
 
-    Button btnOK = (Button) findViewById(R.id.okButton);
-    Button btnCancel = (Button) findViewById(R.id.cancelButton);
-
-    ((LinearLayout) colorPanelView.getParent()).setPadding(colorPickerView.getPaddingLeft(), 0,
-        colorPickerView.getPaddingRight(), 0);
-
-    colorPickerView.setOnColorChangedListener(this);
-    colorPickerView.setColor(initialColor, true);
-    colorPanelView.setColor(initialColor);
-
-    btnOK.setOnClickListener(this);
-    btnCancel.setOnClickListener(this);
+    btnOK.setOnClickListener(this)
+    btnCancel.setOnClickListener(this)
   }
 
-  @Override public void onColorChanged(int newColor) {
-    newColorPanelView.setColor(colorPickerView.getColor());
+  override fun onColorChanged(newColor: Int) {
+    newColorPanelView.color = colorPickerView.getColor()
   }
 
-  @Override public void onClick(View v) {
-      int id = v.getId();
-      if (id == R.id.okButton) {
-          SharedPreferences.Editor edit = PreferenceManager.getDefaultSharedPreferences(this).edit();
-          edit.putInt("color_3", colorPickerView.getColor());
-          edit.apply();
-          finish();
-      } else if (id == R.id.cancelButton) {
-          finish();
+  override fun onClick(v: View) {
+    when (v.id) {
+      R.id.okButton -> {
+        val edit = PreferenceManager.getDefaultSharedPreferences(this).edit()
+        edit.putInt("color_3", colorPickerView.getColor())
+        edit.apply()
+        finish()
       }
+      R.id.cancelButton -> {
+        finish()
+      }
+    }
   }
 }

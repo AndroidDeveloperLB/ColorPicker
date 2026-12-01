@@ -13,950 +13,646 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package com.jaredrummler.android.colorpicker
 
-package com.jaredrummler.android.colorpicker;
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ComposeShader
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Point
+import android.graphics.PorterDuff
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Bundle
+import android.os.Parcelable
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.MotionEvent
+import android.view.View
 
-import android.content.Context;
-import android.content.res.TypedArray;
-import android.graphics.Bitmap;
-import android.graphics.Bitmap.Config;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.ComposeShader;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Paint.Align;
-import android.graphics.Paint.Style;
-import android.graphics.Point;
-import android.graphics.PorterDuff;
-import android.graphics.Rect;
-import android.graphics.RectF;
-import android.graphics.Shader;
-import android.graphics.Shader.TileMode;
-import android.os.Bundle;
-import android.os.Parcelable;
-import android.util.AttributeSet;
-import android.util.TypedValue;
-import android.view.MotionEvent;
-import android.view.View;
+open class ColorPickerView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyle: Int = 0
+) : View(context, attrs, defStyle) {
 
-/**
- * Displays a color picker to the user and allow them to select a color. A slider for the alpha channel is also
- * available.
- * Enable it by setting setAlphaSliderVisible(boolean) to true.
- */
-public class ColorPickerView extends View {
+  private var huePanelWidthPx = 0
+  private var alphaPanelHeightPx = 0
+  private var panelSpacingPx = 0
+  private var circleTrackerRadiusPx = 0
+  private var sliderTrackerOffsetPx = 0
+  private var sliderTrackerSizePx = 0
 
-  private final static int DEFAULT_BORDER_COLOR = 0xFF6E6E6E;
-  private final static int DEFAULT_SLIDER_COLOR = 0xFFBDBDBD;
+  private lateinit var satValPaint: Paint
+  private lateinit var satValTrackerPaint: Paint
+  private lateinit var alphaPaint: Paint
+  private lateinit var alphaTextPaint: Paint
+  private lateinit var hueAlphaTrackerPaint: Paint
+  private lateinit var borderPaint: Paint
 
-  private final static int HUE_PANEL_WDITH_DP = 30;
-  private final static int ALPHA_PANEL_HEIGH_DP = 20;
-  private final static int PANEL_SPACING_DP = 10;
-  private final static int CIRCLE_TRACKER_RADIUS_DP = 5;
-  private final static int SLIDER_TRACKER_SIZE_DP = 4;
-  private final static int SLIDER_TRACKER_OFFSET_DP = 2;
+  private var valShader: Shader? = null
+  private var satShader: Shader? = null
+  private var alphaShader: Shader? = null
 
-  /**
-   * The width in pixels of the border
-   * surrounding all color panels.
-   */
-  private final static int BORDER_WIDTH_PX = 1;
+  private var satValBackgroundCache: BitmapCache? = null
+  private var hueBackgroundCache: BitmapCache? = null
 
-  /**
-   * The width in px of the hue panel.
-   */
-  private int huePanelWidthPx;
-  /**
-   * The height in px of the alpha panel
-   */
-  private int alphaPanelHeightPx;
-  /**
-   * The distance in px between the different
-   * color panels.
-   */
-  private int panelSpacingPx;
-  /**
-   * The radius in px of the color palette tracker circle.
-   */
-  private int circleTrackerRadiusPx;
-  /**
-   * The px which the tracker of the hue or alpha panel
-   * will extend outside of its bounds.
-   */
-  private int sliderTrackerOffsetPx;
-  /**
-   * Height of slider tracker on hue panel,
-   * width of slider on alpha panel.
-   */
-  private int sliderTrackerSizePx;
+  var alpha = 0xff
+  var hue = 360f
+  var sat = 0f
+  var colorVal = 0f
 
-  private Paint satValPaint;
-  private Paint satValTrackerPaint;
+  private var showAlphaPanel = false
+  private var alphaSliderText: String? = null
+  private var sliderTrackerColor = DEFAULT_SLIDER_COLOR
+  private var borderColor = DEFAULT_BORDER_COLOR
 
-  private Paint alphaPaint;
-  private Paint alphaTextPaint;
-  private Paint hueAlphaTrackerPaint;
+  private var mRequiredPadding = 0
 
-  private Paint borderPaint;
+  private lateinit var drawingRect: Rect
+  private lateinit var satValRect: Rect
+  private lateinit var hueRect: Rect
+  private var alphaRect: Rect? = null
 
-  private Shader valShader;
-  private Shader satShader;
-  private Shader alphaShader;
+  private var startTouchPoint: Point? = null
 
-  /*
-   * We cache a bitmap of the sat/val panel which is expensive to draw each time.
-   * We can reuse it when the user is sliding the circle picker as long as the hue isn't changed.
-   */
-  private BitmapCache satValBackgroundCache;
-  /* We cache the hue background to since its also very expensive now. */
-  private BitmapCache hueBackgroundCache;
+  private var alphaPatternDrawable: AlphaPatternDrawable? = null
+  private var onColorChangedListener: OnColorChangedListener? = null
 
-  /* Current values */
-  private int alpha = 0xff;
-  private float hue = 360f;
-  private float sat = 0f;
-  private float val = 0f;
-
-  private boolean showAlphaPanel = false;
-  private String alphaSliderText = null;
-  private int sliderTrackerColor = DEFAULT_SLIDER_COLOR;
-  private int borderColor = DEFAULT_BORDER_COLOR;
-
-  /**
-   * Minimum required padding. The offset from the
-   * edge we must have or else the finger tracker will
-   * get clipped when it's drawn outside of the view.
-   */
-  private int mRequiredPadding;
-
-  /**
-   * The Rect in which we are allowed to draw.
-   * Trackers can extend outside slightly,
-   * due to the required padding we have set.
-   */
-  private Rect drawingRect;
-
-  private Rect satValRect;
-  private Rect hueRect;
-  private Rect alphaRect;
-
-  private Point startTouchPoint = null;
-
-  private AlphaPatternDrawable alphaPatternDrawable;
-  private OnColorChangedListener onColorChangedListener;
-
-  public ColorPickerView(Context context) {
-    this(context, null);
+  init {
+    init(context, attrs)
   }
 
-  public ColorPickerView(Context context, AttributeSet attrs) {
-    this(context, attrs, 0);
-  }
-
-  public ColorPickerView(Context context, AttributeSet attrs, int defStyle) {
-    super(context, attrs, defStyle);
-    init(context, attrs);
-  }
-
-  @Override public Parcelable onSaveInstanceState() {
-    Bundle state = new Bundle();
-    state.putParcelable("instanceState", super.onSaveInstanceState());
-    state.putInt("alpha", alpha);
-    state.putFloat("hue", hue);
-    state.putFloat("sat", sat);
-    state.putFloat("val", val);
-    state.putBoolean("show_alpha", showAlphaPanel);
-    state.putString("alpha_text", alphaSliderText);
-
-    return state;
-  }
-
-  @Override public void onRestoreInstanceState(Parcelable state) {
-
-    if (state instanceof Bundle) {
-      Bundle bundle = (Bundle) state;
-
-      alpha = bundle.getInt("alpha");
-      hue = bundle.getFloat("hue");
-      sat = bundle.getFloat("sat");
-      val = bundle.getFloat("val");
-      showAlphaPanel = bundle.getBoolean("show_alpha");
-      alphaSliderText = bundle.getString("alpha_text");
-
-      state = bundle.getParcelable("instanceState");
+  override fun onSaveInstanceState(): Parcelable {
+    return Bundle().apply {
+      putParcelable("instanceState", super.onSaveInstanceState())
+      putInt("alpha", alpha)
+      putFloat("hue", hue)
+      putFloat("sat", sat)
+      putFloat("val", colorVal)
+      putBoolean("show_alpha", showAlphaPanel)
+      putString("alpha_text", alphaSliderText)
     }
-    super.onRestoreInstanceState(state);
   }
 
-  private void init(Context context, AttributeSet attrs) {
-    //Load those if set in xml resource file.
-    TypedArray a = getContext().obtainStyledAttributes(attrs, R.styleable.ColorPickerView);
-    showAlphaPanel = a.getBoolean(R.styleable.ColorPickerView_cpv_alphaChannelVisible, false);
-    alphaSliderText = a.getString(R.styleable.ColorPickerView_cpv_alphaChannelText);
-    sliderTrackerColor = a.getColor(R.styleable.ColorPickerView_cpv_sliderColor, 0xFFBDBDBD);
-    borderColor = a.getColor(R.styleable.ColorPickerView_cpv_borderColor, 0xFF6E6E6E);
-    a.recycle();
-
-    applyThemeColors(context);
-
-    huePanelWidthPx = DrawingUtils.dpToPx(getContext(), HUE_PANEL_WDITH_DP);
-    alphaPanelHeightPx = DrawingUtils.dpToPx(getContext(), ALPHA_PANEL_HEIGH_DP);
-    panelSpacingPx = DrawingUtils.dpToPx(getContext(), PANEL_SPACING_DP);
-    circleTrackerRadiusPx = DrawingUtils.dpToPx(getContext(), CIRCLE_TRACKER_RADIUS_DP);
-    sliderTrackerSizePx = DrawingUtils.dpToPx(getContext(), SLIDER_TRACKER_SIZE_DP);
-    sliderTrackerOffsetPx = DrawingUtils.dpToPx(getContext(), SLIDER_TRACKER_OFFSET_DP);
-
-    mRequiredPadding = getResources().getDimensionPixelSize(R.dimen.cpv_required_padding);
-
-    initPaintTools();
-
-    //Needed for receiving trackball motion events.
-    setFocusable(true);
-    setFocusableInTouchMode(true);
+  override fun onRestoreInstanceState(state: Parcelable?) {
+    var restoredState = state
+    if (restoredState is Bundle) {
+      alpha = restoredState.getInt("alpha")
+      hue = restoredState.getFloat("hue")
+      sat = restoredState.getFloat("sat")
+      colorVal = restoredState.getFloat("val")
+      showAlphaPanel = restoredState.getBoolean("show_alpha")
+      alphaSliderText = restoredState.getString("alpha_text")
+      restoredState = restoredState.getParcelable("instanceState")
+    }
+    super.onRestoreInstanceState(restoredState)
   }
 
-  private void applyThemeColors(Context c) {
-    // If no specific border/slider color has been
-    // set we take the default secondary text color
-    // as border/slider color. Thus it will adopt
-    // to theme changes automatically.
+  private fun init(context: Context, attrs: AttributeSet?) {
+    val a = context.obtainStyledAttributes(attrs, R.styleable.ColorPickerView)
+    showAlphaPanel = a.getBoolean(R.styleable.ColorPickerView_cpv_alphaChannelVisible, false)
+    alphaSliderText = a.getString(R.styleable.ColorPickerView_cpv_alphaChannelText)
+    sliderTrackerColor = a.getColor(R.styleable.ColorPickerView_cpv_sliderColor, DEFAULT_SLIDER_COLOR)
+    borderColor = a.getColor(R.styleable.ColorPickerView_cpv_borderColor, DEFAULT_BORDER_COLOR)
+    a.recycle()
 
-    final TypedValue value = new TypedValue();
-    TypedArray a = c.obtainStyledAttributes(value.data, new int[] { android.R.attr.textColorSecondary });
+    applyThemeColors(context)
 
+    huePanelWidthPx = DrawingUtils.dpToPx(context, HUE_PANEL_WDITH_DP.toFloat())
+    alphaPanelHeightPx = DrawingUtils.dpToPx(context, ALPHA_PANEL_HEIGH_DP.toFloat())
+    panelSpacingPx = DrawingUtils.dpToPx(context, PANEL_SPACING_DP.toFloat())
+    circleTrackerRadiusPx = DrawingUtils.dpToPx(context, CIRCLE_TRACKER_RADIUS_DP.toFloat())
+    sliderTrackerSizePx = DrawingUtils.dpToPx(context, SLIDER_TRACKER_SIZE_DP.toFloat())
+    sliderTrackerOffsetPx = DrawingUtils.dpToPx(context, SLIDER_TRACKER_OFFSET_DP.toFloat())
+
+    mRequiredPadding = resources.getDimensionPixelSize(R.dimen.cpv_required_padding)
+
+    initPaintTools()
+
+    isFocusable = true
+    isFocusableInTouchMode = true
+  }
+
+  private fun applyThemeColors(c: Context) {
+    val value = TypedValue()
+    val a = c.obtainStyledAttributes(value.data, intArrayOf(android.R.attr.textColorSecondary))
     if (borderColor == DEFAULT_BORDER_COLOR) {
-      borderColor = a.getColor(0, DEFAULT_BORDER_COLOR);
+      borderColor = a.getColor(0, DEFAULT_BORDER_COLOR)
     }
-
     if (sliderTrackerColor == DEFAULT_SLIDER_COLOR) {
-      sliderTrackerColor = a.getColor(0, DEFAULT_SLIDER_COLOR);
+      sliderTrackerColor = a.getColor(0, DEFAULT_SLIDER_COLOR)
     }
-
-    a.recycle();
+    a.recycle()
   }
 
-  private void initPaintTools() {
-
-    satValPaint = new Paint();
-    satValTrackerPaint = new Paint();
-    hueAlphaTrackerPaint = new Paint();
-    alphaPaint = new Paint();
-    alphaTextPaint = new Paint();
-    borderPaint = new Paint();
-
-    satValTrackerPaint.setStyle(Style.STROKE);
-    satValTrackerPaint.setStrokeWidth(DrawingUtils.dpToPx(getContext(), 2));
-    satValTrackerPaint.setAntiAlias(true);
-
-    hueAlphaTrackerPaint.setColor(sliderTrackerColor);
-    hueAlphaTrackerPaint.setStyle(Style.STROKE);
-    hueAlphaTrackerPaint.setStrokeWidth(DrawingUtils.dpToPx(getContext(), 2));
-    hueAlphaTrackerPaint.setAntiAlias(true);
-
-    alphaTextPaint.setColor(0xff1c1c1c);
-    alphaTextPaint.setTextSize(DrawingUtils.dpToPx(getContext(), 14));
-    alphaTextPaint.setAntiAlias(true);
-    alphaTextPaint.setTextAlign(Align.CENTER);
-    alphaTextPaint.setFakeBoldText(true);
+  private fun initPaintTools() {
+    satValPaint = Paint()
+    satValTrackerPaint = Paint().apply {
+      style = Paint.Style.STROKE
+      strokeWidth = DrawingUtils.dpToPx(context, 2f).toFloat()
+      isAntiAlias = true
+    }
+    hueAlphaTrackerPaint = Paint().apply {
+      color = sliderTrackerColor
+      style = Paint.Style.STROKE
+      strokeWidth = DrawingUtils.dpToPx(context, 2f).toFloat()
+      isAntiAlias = true
+    }
+    alphaPaint = Paint()
+    alphaTextPaint = Paint().apply {
+      color = 0xff1c1c1c.toInt()
+      textSize = DrawingUtils.dpToPx(context, 14f).toFloat()
+      isAntiAlias = true
+      textAlign = Paint.Align.CENTER
+      isFakeBoldText = true
+    }
+    borderPaint = Paint()
   }
 
-  @Override protected void onDraw(Canvas canvas) {
+  override fun onDraw(canvas: Canvas) {
     if (drawingRect.width() <= 0 || drawingRect.height() <= 0) {
-      return;
+      return
     }
-
-    drawSatValPanel(canvas);
-    drawHuePanel(canvas);
-    drawAlphaPanel(canvas);
+    drawSatValPanel(canvas)
+    drawHuePanel(canvas)
+    drawAlphaPanel(canvas)
   }
 
-  private void drawSatValPanel(Canvas canvas) {
-    final Rect rect = satValRect;
+  private fun drawSatValPanel(canvas: Canvas) {
+    val rect = satValRect
 
     if (BORDER_WIDTH_PX > 0) {
-      borderPaint.setColor(borderColor);
-      canvas.drawRect(drawingRect.left, drawingRect.top, rect.right + BORDER_WIDTH_PX, rect.bottom + BORDER_WIDTH_PX,
-          borderPaint);
+      borderPaint.color = borderColor
+      canvas.drawRect(drawingRect.left.toFloat(), drawingRect.top.toFloat(), (rect.right + BORDER_WIDTH_PX).toFloat(), (rect.bottom + BORDER_WIDTH_PX).toFloat(), borderPaint)
     }
 
     if (valShader == null) {
-      //Black gradient has either not been created or the view has been resized.
-      valShader =
-          new LinearGradient(rect.left, rect.top, rect.left, rect.bottom, 0xffffffff, 0xff000000, TileMode.CLAMP);
+      valShader = LinearGradient(rect.left.toFloat(), rect.top.toFloat(), rect.left.toFloat(), rect.bottom.toFloat(), 0xffffffff.toInt(), 0xff000000.toInt(), Shader.TileMode.CLAMP)
     }
 
-    //If the hue has changed we need to recreate the cache.
-    if (satValBackgroundCache == null || satValBackgroundCache.value != hue) {
-
+    if (satValBackgroundCache == null || satValBackgroundCache!!.value != hue) {
       if (satValBackgroundCache == null) {
-        satValBackgroundCache = new BitmapCache();
+        satValBackgroundCache = BitmapCache()
+      }
+      if (satValBackgroundCache!!.bitmap == null) {
+        satValBackgroundCache!!.bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+      }
+      if (satValBackgroundCache!!.canvas == null) {
+        satValBackgroundCache!!.canvas = Canvas(satValBackgroundCache!!.bitmap!!)
       }
 
-      //We create our bitmap in the cache if it doesn't exist.
-      if (satValBackgroundCache.bitmap == null) {
-        satValBackgroundCache.bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Config.ARGB_8888);
-      }
+      val rgb = Color.HSVToColor(floatArrayOf(hue, 1f, 1f))
+      satShader = LinearGradient(rect.left.toFloat(), rect.top.toFloat(), rect.right.toFloat(), rect.top.toFloat(), 0xffffffff.toInt(), rgb, Shader.TileMode.CLAMP)
 
-      //We create the canvas once so we can draw on our bitmap and the hold on to it.
-      if (satValBackgroundCache.canvas == null) {
-        satValBackgroundCache.canvas = new Canvas(satValBackgroundCache.bitmap);
-      }
+      val mShader = ComposeShader(valShader!!, satShader!!, PorterDuff.Mode.MULTIPLY)
+      satValPaint.shader = mShader
 
-      int rgb = Color.HSVToColor(new float[] { hue, 1f, 1f });
-
-      satShader = new LinearGradient(rect.left, rect.top, rect.right, rect.top, 0xffffffff, rgb, TileMode.CLAMP);
-
-      ComposeShader mShader = new ComposeShader(valShader, satShader, PorterDuff.Mode.MULTIPLY);
-      satValPaint.setShader(mShader);
-
-      // Finally we draw on our canvas, the result will be
-      // stored in our bitmap which is already in the cache.
-      // Since this is drawn on a canvas not rendered on
-      // screen it will automatically not be using the
-      // hardware acceleration. And this was the code that
-      // wasn't supported by hardware acceleration which mean
-      // there is no need to turn it of anymore. The rest of
-      // the view will still be hw accelerated.
-      satValBackgroundCache.canvas.drawRect(0, 0, satValBackgroundCache.bitmap.getWidth(),
-          satValBackgroundCache.bitmap.getHeight(), satValPaint);
-
-      //We set the hue value in our cache to which hue it was drawn with,
-      //then we know that if it hasn't changed we can reuse our cached bitmap.
-      satValBackgroundCache.value = hue;
+      satValBackgroundCache!!.canvas!!.drawRect(
+          0f, 0f,
+          satValBackgroundCache!!.bitmap!!.width.toFloat(),
+          satValBackgroundCache!!.bitmap!!.height.toFloat(),
+          satValPaint
+      )
+      satValBackgroundCache!!.value = hue
     }
 
-    // We draw our bitmap from the cached, if the hue has changed
-    // then it was just recreated otherwise the old one will be used.
-    canvas.drawBitmap(satValBackgroundCache.bitmap, null, rect, null);
+    canvas.drawBitmap(satValBackgroundCache!!.bitmap!!, null, rect, null)
 
-    Point p = satValToPoint(sat, val);
+    val p = satValToPoint(sat, colorVal)
 
-    satValTrackerPaint.setColor(0xff000000);
-    canvas.drawCircle(p.x, p.y, circleTrackerRadiusPx - DrawingUtils.dpToPx(getContext(), 1), satValTrackerPaint);
+    satValTrackerPaint.color = 0xff000000.toInt()
+    canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), (circleTrackerRadiusPx - DrawingUtils.dpToPx(context, 1f)).toFloat(), satValTrackerPaint)
 
-    satValTrackerPaint.setColor(0xffdddddd);
-    canvas.drawCircle(p.x, p.y, circleTrackerRadiusPx, satValTrackerPaint);
+    satValTrackerPaint.color = 0xffdddddd.toInt()
+    canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), circleTrackerRadiusPx.toFloat(), satValTrackerPaint)
   }
 
-  private void drawHuePanel(Canvas canvas) {
-    final Rect rect = hueRect;
+  private fun drawHuePanel(canvas: Canvas) {
+    val rect = hueRect
 
     if (BORDER_WIDTH_PX > 0) {
-      borderPaint.setColor(borderColor);
-
-      canvas.drawRect(rect.left - BORDER_WIDTH_PX, rect.top - BORDER_WIDTH_PX, rect.right + BORDER_WIDTH_PX,
-          rect.bottom + BORDER_WIDTH_PX, borderPaint);
+      borderPaint.color = borderColor
+      canvas.drawRect(
+          (rect.left - BORDER_WIDTH_PX).toFloat(),
+          (rect.top - BORDER_WIDTH_PX).toFloat(),
+          (rect.right + BORDER_WIDTH_PX).toFloat(),
+          (rect.bottom + BORDER_WIDTH_PX).toFloat(),
+          borderPaint
+      )
     }
 
     if (hueBackgroundCache == null) {
-      hueBackgroundCache = new BitmapCache();
-      hueBackgroundCache.bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Config.ARGB_8888);
-      hueBackgroundCache.canvas = new Canvas(hueBackgroundCache.bitmap);
-
-      int[] hueColors = new int[(int) (rect.height() + 0.5f)];
-
-      // Generate array of all colors, will be drawn as individual lines.
-      float h = 360f;
-      for (int i = 0; i < hueColors.length; i++) {
-        hueColors[i] = Color.HSVToColor(new float[] { h, 1f, 1f });
-        h -= 360f / hueColors.length;
+      hueBackgroundCache = BitmapCache().apply {
+        bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+        this.canvas = Canvas(bitmap!!)
       }
 
-      // Time to draw the hue color gradient,
-      // its drawn as individual lines which
-      // will be quite many when the resolution is high
-      // and/or the panel is large.
-      Paint linePaint = new Paint();
-      linePaint.setStrokeWidth(0);
-      for (int i = 0; i < hueColors.length; i++) {
-        linePaint.setColor(hueColors[i]);
-        hueBackgroundCache.canvas.drawLine(0, i, hueBackgroundCache.bitmap.getWidth(), i, linePaint);
+      val hueColors = IntArray((rect.height() + 0.5f).toInt())
+      var h = 360f
+      for (i in hueColors.indices) {
+        hueColors[i] = Color.HSVToColor(floatArrayOf(h, 1f, 1f))
+        h -= 360f / hueColors.size
+      }
+
+      val linePaint = Paint().apply { strokeWidth = 0f }
+      for (i in hueColors.indices) {
+        linePaint.color = hueColors[i]
+        hueBackgroundCache!!.canvas!!.drawLine(0f, i.toFloat(), hueBackgroundCache!!.bitmap!!.width.toFloat(), i.toFloat(), linePaint)
       }
     }
 
-    canvas.drawBitmap(hueBackgroundCache.bitmap, null, rect, null);
+    canvas.drawBitmap(hueBackgroundCache!!.bitmap!!, null, rect, null)
 
-    Point p = hueToPoint(hue);
+    val p = hueToPoint(hue)
 
-    RectF r = new RectF();
-    r.left = rect.left - sliderTrackerOffsetPx;
-    r.right = rect.right + sliderTrackerOffsetPx;
-    r.top = p.y - (sliderTrackerSizePx / 2);
-    r.bottom = p.y + (sliderTrackerSizePx / 2);
+    val r = RectF().apply {
+      left = (rect.left - sliderTrackerOffsetPx).toFloat()
+      right = (rect.right + sliderTrackerOffsetPx).toFloat()
+      top = (p.y - (sliderTrackerSizePx / 2)).toFloat()
+      bottom = (p.y + (sliderTrackerSizePx / 2)).toFloat()
+    }
 
-    canvas.drawRoundRect(r, 2, 2, hueAlphaTrackerPaint);
+    canvas.drawRoundRect(r, 2f, 2f, hueAlphaTrackerPaint)
   }
 
-  private void drawAlphaPanel(Canvas canvas) {
-    /*
-     * Will be drawn with hw acceleration, very fast.
-     * Also the AlphaPatternDrawable is backed by a bitmap
-     * generated only once if the size does not change.
-     */
+  private fun drawAlphaPanel(canvas: Canvas) {
+    if (!showAlphaPanel || alphaRect == null || alphaPatternDrawable == null) return
 
-    if (!showAlphaPanel || alphaRect == null || alphaPatternDrawable == null) return;
-
-    final Rect rect = alphaRect;
+    val rect = alphaRect!!
 
     if (BORDER_WIDTH_PX > 0) {
-      borderPaint.setColor(borderColor);
-      canvas.drawRect(rect.left - BORDER_WIDTH_PX, rect.top - BORDER_WIDTH_PX, rect.right + BORDER_WIDTH_PX,
-          rect.bottom + BORDER_WIDTH_PX, borderPaint);
+      borderPaint.color = borderColor
+      canvas.drawRect(
+          (rect.left - BORDER_WIDTH_PX).toFloat(),
+          (rect.top - BORDER_WIDTH_PX).toFloat(),
+          (rect.right + BORDER_WIDTH_PX).toFloat(),
+          (rect.bottom + BORDER_WIDTH_PX).toFloat(),
+          borderPaint
+      )
     }
 
-    alphaPatternDrawable.draw(canvas);
+    alphaPatternDrawable?.draw(canvas)
 
-    float[] hsv = new float[] { hue, sat, val };
-    int color = Color.HSVToColor(hsv);
-    int acolor = Color.HSVToColor(0, hsv);
+    val hsv = floatArrayOf(hue, sat, colorVal)
+    val color = Color.HSVToColor(hsv)
+    val acolor = Color.HSVToColor(0, hsv)
 
-    alphaShader = new LinearGradient(rect.left, rect.top, rect.right, rect.top, color, acolor, TileMode.CLAMP);
+    alphaShader = LinearGradient(rect.left.toFloat(), rect.top.toFloat(), rect.right.toFloat(), rect.top.toFloat(), color, acolor, Shader.TileMode.CLAMP)
+    alphaPaint.shader = alphaShader
 
-    alphaPaint.setShader(alphaShader);
+    canvas.drawRect(rect, alphaPaint)
 
-    canvas.drawRect(rect, alphaPaint);
-
-    if (alphaSliderText != null && !alphaSliderText.equals("")) {
-      canvas.drawText(alphaSliderText, rect.centerX(), rect.centerY() + DrawingUtils.dpToPx(getContext(), 4),
-          alphaTextPaint);
+    if (!alphaSliderText.isNullOrEmpty()) {
+      canvas.drawText(
+          alphaSliderText!!,
+          rect.exactCenterX(),
+          rect.exactCenterY() + DrawingUtils.dpToPx(context, 4f),
+          alphaTextPaint
+      )
     }
 
-    Point p = alphaToPoint(alpha);
+    val p = alphaToPoint(alpha)
 
-    RectF r = new RectF();
-    r.left = p.x - (sliderTrackerSizePx / 2);
-    r.right = p.x + (sliderTrackerSizePx / 2);
-    r.top = rect.top - sliderTrackerOffsetPx;
-    r.bottom = rect.bottom + sliderTrackerOffsetPx;
-
-    canvas.drawRoundRect(r, 2, 2, hueAlphaTrackerPaint);
-  }
-
-  private Point hueToPoint(float hue) {
-
-    final Rect rect = hueRect;
-    final float height = rect.height();
-
-    Point p = new Point();
-
-    p.y = (int) (height - (hue * height / 360f) + rect.top);
-    p.x = rect.left;
-
-    return p;
-  }
-
-  private Point satValToPoint(float sat, float val) {
-
-    final Rect rect = satValRect;
-    final float height = rect.height();
-    final float width = rect.width();
-
-    Point p = new Point();
-
-    p.x = (int) (sat * width + rect.left);
-    p.y = (int) ((1f - val) * height + rect.top);
-
-    return p;
-  }
-
-  private Point alphaToPoint(int alpha) {
-
-    final Rect rect = alphaRect;
-    final float width = rect.width();
-
-    Point p = new Point();
-
-    p.x = (int) (width - (alpha * width / 0xff) + rect.left);
-    p.y = rect.top;
-
-    return p;
-  }
-
-  private float[] pointToSatVal(float x, float y) {
-
-    final Rect rect = satValRect;
-    float[] result = new float[2];
-
-    float width = rect.width();
-    float height = rect.height();
-
-    if (x < rect.left) {
-      x = 0f;
-    } else if (x > rect.right) {
-      x = width;
-    } else {
-      x = x - rect.left;
+    val r = RectF().apply {
+      left = (p.x - (sliderTrackerSizePx / 2)).toFloat()
+      right = (p.x + (sliderTrackerSizePx / 2)).toFloat()
+      top = (rect.top - sliderTrackerOffsetPx).toFloat()
+      bottom = (rect.bottom + sliderTrackerOffsetPx).toFloat()
     }
 
-    if (y < rect.top) {
-      y = 0f;
-    } else if (y > rect.bottom) {
-      y = height;
-    } else {
-      y = y - rect.top;
-    }
-
-    result[0] = 1.f / width * x;
-    result[1] = 1.f - (1.f / height * y);
-
-    return result;
+    canvas.drawRoundRect(r, 2f, 2f, hueAlphaTrackerPaint)
   }
 
-  private float pointToHue(float y) {
-
-    final Rect rect = hueRect;
-
-    float height = rect.height();
-
-    if (y < rect.top) {
-      y = 0f;
-    } else if (y > rect.bottom) {
-      y = height;
-    } else {
-      y = y - rect.top;
-    }
-
-    float hue = 360f - (y * 360f / height);
-
-    return hue;
+  private fun hueToPoint(hue: Float): Point {
+    val rect = hueRect
+    val height = rect.height().toFloat()
+    val p = Point()
+    p.y = (height - (hue * height / 360f) + rect.top).toInt()
+    p.x = rect.left
+    return p
   }
 
-  private int pointToAlpha(int x) {
-
-    final Rect rect = alphaRect;
-    final int width = rect.width();
-
-    if (x < rect.left) {
-      x = 0;
-    } else if (x > rect.right) {
-      x = width;
-    } else {
-      x = x - rect.left;
-    }
-
-    return 0xff - (x * 0xff / width);
+  private fun satValToPoint(sat: Float, colorVal: Float): Point {
+    val rect = satValRect
+    val height = rect.height().toFloat()
+    val width = rect.width().toFloat()
+    val p = Point()
+    p.x = (sat * width + rect.left).toInt()
+    p.y = ((1f - colorVal) * height + rect.top).toInt()
+    return p
   }
 
-  @Override public boolean onTouchEvent(MotionEvent event) {
-    boolean update = false;
+  private fun alphaToPoint(alpha: Int): Point {
+    val rect = alphaRect!!
+    val width = rect.width().toFloat()
+    val p = Point()
+    p.x = (width - (alpha * width / 255f) + rect.left).toInt()
+    p.y = rect.top
+    return p
+  }
 
-    switch (event.getAction()) {
+  private fun pointToSatVal(x: Float, y: Float): FloatArray {
+    var rx = x
+    var ry = y
+    val rect = satValRect
+    val result = FloatArray(2)
+    val width = rect.width().toFloat()
+    val height = rect.height().toFloat()
 
-      case MotionEvent.ACTION_DOWN:
-        startTouchPoint = new Point((int) event.getX(), (int) event.getY());
-        update = moveTrackersIfNeeded(event);
-        break;
-      case MotionEvent.ACTION_MOVE:
-        update = moveTrackersIfNeeded(event);
-        break;
-      case MotionEvent.ACTION_UP:
-        startTouchPoint = null;
-        update = moveTrackersIfNeeded(event);
-        break;
+    rx = when {
+      rx < rect.left -> 0f
+      rx > rect.right -> width
+      else -> rx - rect.left
+    }
+
+    ry = when {
+      ry < rect.top -> 0f
+      ry > rect.bottom -> height
+      else -> ry - rect.top
+    }
+
+    result[0] = 1.0f / width * rx
+    result[1] = 1.0f - (1.0f / height * ry)
+    return result
+  }
+
+  private fun pointToHue(y: Float): Float {
+    var ry = y
+    val rect = hueRect
+    val height = rect.height().toFloat()
+    ry = when {
+      ry < rect.top -> 0f
+      ry > rect.bottom -> height
+      else -> ry - rect.top
+    }
+    return 360f - (ry * 360f / height)
+  }
+
+  private fun pointToAlpha(x: Int): Int {
+    var rx = x
+    val rect = alphaRect!!
+    val width = rect.width()
+    rx = when {
+      rx < rect.left -> 0
+      rx > rect.right -> width
+      else -> rx - rect.left
+    }
+    return 0xff - (rx * 0xff / width)
+  }
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    var update = false
+    when (event.action) {
+      MotionEvent.ACTION_DOWN -> {
+        startTouchPoint = Point(event.x.toInt(), event.y.toInt())
+        update = moveTrackersIfNeeded(event)
+      }
+      MotionEvent.ACTION_MOVE -> {
+        update = moveTrackersIfNeeded(event)
+      }
+      MotionEvent.ACTION_UP -> {
+        startTouchPoint = null
+        update = moveTrackersIfNeeded(event)
+      }
     }
 
     if (update) {
-      if (onColorChangedListener != null) {
-        onColorChangedListener.onColorChanged(Color.HSVToColor(alpha, new float[] { hue, sat, val }));
-      }
-      invalidate();
-      return true;
+      onColorChangedListener?.onColorChanged(Color.HSVToColor(alpha, floatArrayOf(hue, sat, colorVal)))
+      invalidate()
+      return true
     }
-
-    return super.onTouchEvent(event);
+    return super.onTouchEvent(event)
   }
 
-  private boolean moveTrackersIfNeeded(MotionEvent event) {
-    if (startTouchPoint == null) {
-      return false;
-    }
+  private fun moveTrackersIfNeeded(event: MotionEvent): Boolean {
+    val point = startTouchPoint ?: return false
+    val startX = point.x
+    val startY = point.y
 
-    boolean update = false;
-
-    int startX = startTouchPoint.x;
-    int startY = startTouchPoint.y;
-
-    if (hueRect.contains(startX, startY)) {
-      hue = pointToHue(event.getY());
-
-      update = true;
+    return if (hueRect.contains(startX, startY)) {
+      hue = pointToHue(event.y)
+      true
     } else if (satValRect.contains(startX, startY)) {
-      float[] result = pointToSatVal(event.getX(), event.getY());
-
-      sat = result[0];
-      val = result[1];
-
-      update = true;
-    } else if (alphaRect != null && alphaRect.contains(startX, startY)) {
-      alpha = pointToAlpha((int) event.getX());
-
-      update = true;
+      val result = pointToSatVal(event.x, event.y)
+      sat = result[0]
+      colorVal = result[1]
+      true
+    } else if (alphaRect != null && alphaRect!!.contains(startX, startY)) {
+      alpha = pointToAlpha(event.x.toInt())
+      true
+    } else {
+      false
     }
-
-    return update;
   }
 
-  @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-    int finalWidth;
-    int finalHeight;
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    val finalWidth: Int
+    val finalHeight: Int
 
-    int widthMode = MeasureSpec.getMode(widthMeasureSpec);
-    int heightMode = MeasureSpec.getMode(heightMeasureSpec);
+    val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+    val heightMode = MeasureSpec.getMode(heightMeasureSpec)
 
-    int widthAllowed = MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight();
-    int heightAllowed = MeasureSpec.getSize(heightMeasureSpec) - getPaddingBottom() - getPaddingTop();
+    val widthAllowed = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+    val heightAllowed = MeasureSpec.getSize(heightMeasureSpec) - paddingBottom - paddingTop
 
     if (widthMode == MeasureSpec.EXACTLY || heightMode == MeasureSpec.EXACTLY) {
-      //A exact value has been set in either direction, we need to stay within this size.
-
       if (widthMode == MeasureSpec.EXACTLY && heightMode != MeasureSpec.EXACTLY) {
-        //The with has been specified exactly, we need to adopt the height to fit.
-        int h = (widthAllowed - panelSpacingPx - huePanelWidthPx);
-
+        var h = widthAllowed - panelSpacingPx - huePanelWidthPx
         if (showAlphaPanel) {
-          h += panelSpacingPx + alphaPanelHeightPx;
+          h += panelSpacingPx + alphaPanelHeightPx
         }
-
-        if (h > heightAllowed) {
-          //We can't fit the view in this container, set the size to whatever was allowed.
-          finalHeight = heightAllowed;
-        } else {
-          finalHeight = h;
-        }
-
-        finalWidth = widthAllowed;
+        finalHeight = if (h > heightAllowed) heightAllowed else h
+        finalWidth = widthAllowed
       } else if (heightMode == MeasureSpec.EXACTLY && widthMode != MeasureSpec.EXACTLY) {
-        //The height has been specified exactly, we need to stay within this height and adopt the width.
-
-        int w = (heightAllowed + panelSpacingPx + huePanelWidthPx);
-
+        var w = heightAllowed + panelSpacingPx + huePanelWidthPx
         if (showAlphaPanel) {
-          w -= (panelSpacingPx + alphaPanelHeightPx);
+          w -= (panelSpacingPx + alphaPanelHeightPx)
         }
-
-        if (w > widthAllowed) {
-          //we can't fit within this container, set the size to whatever was allowed.
-          finalWidth = widthAllowed;
-        } else {
-          finalWidth = w;
-        }
-
-        finalHeight = heightAllowed;
+        finalWidth = if (w > widthAllowed) widthAllowed else w
+        finalHeight = heightAllowed
       } else {
-        //If we get here the dev has set the width and height to exact sizes. For example match_parent or 300dp.
-        //This will mean that the sat/val panel will not be square but it doesn't matter. It will work anyway.
-        //In all other senarios our goal is to make that panel square.
-
-        //We set the sizes to exactly what we were told.
-        finalWidth = widthAllowed;
-        finalHeight = heightAllowed;
+        finalWidth = widthAllowed
+        finalHeight = heightAllowed
       }
     } else {
-      //If no exact size has been set we try to make our view as big as possible
-      //within the allowed space.
+      val widthNeeded = heightAllowed + panelSpacingPx + huePanelWidthPx
+      val heightNeeded = widthAllowed - panelSpacingPx - huePanelWidthPx
 
-      //Calculate the needed width to layout using max allowed height.
-      int widthNeeded = (heightAllowed + panelSpacingPx + huePanelWidthPx);
-
-      //Calculate the needed height to layout using max allowed width.
-      int heightNeeded = (widthAllowed - panelSpacingPx - huePanelWidthPx);
-
+      var wNeeded = widthNeeded
+      var hNeeded = heightNeeded
       if (showAlphaPanel) {
-        widthNeeded -= (panelSpacingPx + alphaPanelHeightPx);
-        heightNeeded += panelSpacingPx + alphaPanelHeightPx;
+        wNeeded -= (panelSpacingPx + alphaPanelHeightPx)
+        hNeeded += panelSpacingPx + alphaPanelHeightPx
       }
 
-      boolean widthOk = false;
-      boolean heightOk = false;
-
-      if (widthNeeded <= widthAllowed) {
-        widthOk = true;
-      }
-
-      if (heightNeeded <= heightAllowed) {
-        heightOk = true;
-      }
+      val widthOk = wNeeded <= widthAllowed
+      val heightOk = hNeeded <= heightAllowed
 
       if (widthOk && heightOk) {
-        finalWidth = widthAllowed;
-        finalHeight = heightNeeded;
+        finalWidth = widthAllowed
+        finalHeight = hNeeded
       } else if (!heightOk && widthOk) {
-        finalHeight = heightAllowed;
-        finalWidth = widthNeeded;
+        finalHeight = heightAllowed
+        finalWidth = wNeeded
       } else if (!widthOk && heightOk) {
-        finalHeight = heightNeeded;
-        finalWidth = widthAllowed;
+        finalHeight = hNeeded
+        finalWidth = widthAllowed
       } else {
-        finalHeight = heightAllowed;
-        finalWidth = widthAllowed;
+        finalHeight = heightAllowed
+        finalWidth = widthAllowed
       }
     }
 
-    setMeasuredDimension(finalWidth + getPaddingLeft() + getPaddingRight(),
-        finalHeight + getPaddingTop() + getPaddingBottom());
+    setMeasuredDimension(finalWidth + paddingLeft + paddingRight, finalHeight + paddingTop + paddingBottom)
   }
 
-  private int getPreferredWidth() {
-    //Our preferred width and height is 200dp for the square sat / val rectangle.
-    int width = DrawingUtils.dpToPx(getContext(), 200);
+  override fun getPaddingTop(): Int = Math.max(super.getPaddingTop(), mRequiredPadding)
+  override fun getPaddingBottom(): Int = Math.max(super.getPaddingBottom(), mRequiredPadding)
+  override fun getPaddingLeft(): Int = Math.max(super.getPaddingLeft(), mRequiredPadding)
+  override fun getPaddingRight(): Int = Math.max(super.getPaddingRight(), mRequiredPadding)
 
-    return (width + huePanelWidthPx + panelSpacingPx);
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+
+    drawingRect = Rect(paddingLeft, paddingTop, w - paddingRight, h - paddingBottom)
+
+    valShader = null
+    satShader = null
+    alphaShader = null
+    satValBackgroundCache = null
+    hueBackgroundCache = null
+
+    setUpSatValRect()
+    setUpHueRect()
+    setUpAlphaRect()
   }
 
-  private int getPreferredHeight() {
-    int height = DrawingUtils.dpToPx(getContext(), 200);
+  private fun setUpSatValRect() {
+    val dRect = drawingRect
+    val left = dRect.left + BORDER_WIDTH_PX
+    val top = dRect.top + BORDER_WIDTH_PX
+    val bottom = dRect.bottom - BORDER_WIDTH_PX - if (showAlphaPanel) (alphaPanelHeightPx + panelSpacingPx) else 0
+    val right = dRect.right - BORDER_WIDTH_PX - panelSpacingPx - huePanelWidthPx
+    satValRect = Rect(left, top, right, bottom)
+  }
 
-    if (showAlphaPanel) {
-      height += panelSpacingPx + alphaPanelHeightPx;
+  private fun setUpHueRect() {
+    val dRect = drawingRect
+    val left = dRect.right - huePanelWidthPx + BORDER_WIDTH_PX
+    val top = dRect.top + BORDER_WIDTH_PX
+    val bottom = dRect.bottom - BORDER_WIDTH_PX - if (showAlphaPanel) (panelSpacingPx + alphaPanelHeightPx) else 0
+    val right = dRect.right - BORDER_WIDTH_PX
+    hueRect = Rect(left, top, right, bottom)
+  }
+
+  private fun setUpAlphaRect() {
+    if (!showAlphaPanel) return
+    val dRect = drawingRect
+    val left = dRect.left + BORDER_WIDTH_PX
+    val top = dRect.bottom - alphaPanelHeightPx + BORDER_WIDTH_PX
+    val bottom = dRect.bottom - BORDER_WIDTH_PX
+    val right = dRect.right - BORDER_WIDTH_PX
+    alphaRect = Rect(left, top, right, bottom)
+
+    alphaPatternDrawable = AlphaPatternDrawable(DrawingUtils.dpToPx(context, 4f)).apply {
+      setBounds(alphaRect!!.left, alphaRect!!.top, alphaRect!!.right, alphaRect!!.bottom)
     }
-    return height;
   }
 
-  @Override public int getPaddingTop() {
-    return Math.max(super.getPaddingTop(), mRequiredPadding);
+  fun setOnColorChangedListener(listener: OnColorChangedListener?) {
+    onColorChangedListener = listener
   }
 
-  @Override public int getPaddingBottom() {
-    return Math.max(super.getPaddingBottom(), mRequiredPadding);
+  fun getColor(): Int = Color.HSVToColor(alpha, floatArrayOf(hue, sat, colorVal))
+
+  fun setColor(color: Int) {
+    setColor(color, false)
   }
 
-  @Override public int getPaddingLeft() {
-    return Math.max(super.getPaddingLeft(), mRequiredPadding);
-  }
+  fun setColor(color: Int, callback: Boolean) {
+    val a = Color.alpha(color)
+    val r = Color.red(color)
+    val b = Color.blue(color)
+    val g = Color.green(color)
 
-  @Override public int getPaddingRight() {
-    return Math.max(super.getPaddingRight(), mRequiredPadding);
-  }
+    val hsv = FloatArray(3)
+    Color.RGBToHSV(r, g, b, hsv)
 
-  @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-    super.onSizeChanged(w, h, oldw, oldh);
-
-    drawingRect = new Rect();
-    drawingRect.left = getPaddingLeft();
-    drawingRect.right = w - getPaddingRight();
-    drawingRect.top = getPaddingTop();
-    drawingRect.bottom = h - getPaddingBottom();
-
-    //The need to be recreated because they depend on the size of the view.
-    valShader = null;
-    satShader = null;
-    alphaShader = null;
-
-    // Clear those bitmap caches since the size may have changed.
-    satValBackgroundCache = null;
-    hueBackgroundCache = null;
-
-    setUpSatValRect();
-    setUpHueRect();
-    setUpAlphaRect();
-  }
-
-  private void setUpSatValRect() {
-    //Calculate the size for the big color rectangle.
-    final Rect dRect = drawingRect;
-
-    int left = dRect.left + BORDER_WIDTH_PX;
-    int top = dRect.top + BORDER_WIDTH_PX;
-    int bottom = dRect.bottom - BORDER_WIDTH_PX;
-    int right = dRect.right - BORDER_WIDTH_PX - panelSpacingPx - huePanelWidthPx;
-
-    if (showAlphaPanel) {
-      bottom -= (alphaPanelHeightPx + panelSpacingPx);
-    }
-
-    satValRect = new Rect(left, top, right, bottom);
-  }
-
-  private void setUpHueRect() {
-    //Calculate the size for the hue slider on the left.
-    final Rect dRect = drawingRect;
-
-    int left = dRect.right - huePanelWidthPx + BORDER_WIDTH_PX;
-    int top = dRect.top + BORDER_WIDTH_PX;
-    int bottom = dRect.bottom - BORDER_WIDTH_PX - (showAlphaPanel ? (panelSpacingPx + alphaPanelHeightPx) : 0);
-    int right = dRect.right - BORDER_WIDTH_PX;
-
-    hueRect = new Rect(left, top, right, bottom);
-  }
-
-  private void setUpAlphaRect() {
-
-    if (!showAlphaPanel) return;
-
-    final Rect dRect = drawingRect;
-
-    int left = dRect.left + BORDER_WIDTH_PX;
-    int top = dRect.bottom - alphaPanelHeightPx + BORDER_WIDTH_PX;
-    int bottom = dRect.bottom - BORDER_WIDTH_PX;
-    int right = dRect.right - BORDER_WIDTH_PX;
-
-    alphaRect = new Rect(left, top, right, bottom);
-
-    alphaPatternDrawable = new AlphaPatternDrawable(DrawingUtils.dpToPx(getContext(), 4));
-    alphaPatternDrawable.setBounds(Math.round(alphaRect.left), Math.round(alphaRect.top), Math.round(alphaRect.right),
-        Math.round(alphaRect.bottom));
-  }
-
-  /**
-   * Set a OnColorChangedListener to get notified when the color
-   * selected by the user has changed.
-   *
-   * @param listener the listener
-   */
-  public void setOnColorChangedListener(OnColorChangedListener listener) {
-    onColorChangedListener = listener;
-  }
-
-  /**
-   * Get the current color this view is showing.
-   *
-   * @return the current color.
-   */
-  public int getColor() {
-    return Color.HSVToColor(alpha, new float[] { hue, sat, val });
-  }
-
-  /**
-   * Set the color the view should show.
-   *
-   * @param color The color that should be selected. #argb
-   */
-  public void setColor(int color) {
-    setColor(color, false);
-  }
-
-  /**
-   * Set the color this view should show.
-   *
-   * @param color The color that should be selected. #argb
-   * @param callback If you want to get a callback to your OnColorChangedListener.
-   */
-  public void setColor(int color, boolean callback) {
-
-    int alpha = Color.alpha(color);
-    int red = Color.red(color);
-    int blue = Color.blue(color);
-    int green = Color.green(color);
-
-    float[] hsv = new float[3];
-
-    Color.RGBToHSV(red, green, blue, hsv);
-
-    this.alpha = alpha;
-    hue = hsv[0];
-    sat = hsv[1];
-    val = hsv[2];
+    alpha = a
+    hue = hsv[0]
+    sat = hsv[1]
+    colorVal = hsv[2]
 
     if (callback && onColorChangedListener != null) {
-      onColorChangedListener.onColorChanged(Color.HSVToColor(this.alpha, new float[] { hue, sat, val }));
+      onColorChangedListener?.onColorChanged(Color.HSVToColor(alpha, floatArrayOf(hue, sat, colorVal)))
     }
-
-    invalidate();
+    invalidate()
   }
 
-  /**
-   * Set if the user is allowed to adjust the alpha panel. Default is false.
-   * If it is set to false no alpha will be set.
-   *
-   * @param visible {@code true} to show the alpha slider
-   */
-  public void setAlphaSliderVisible(boolean visible) {
+  fun setAlphaSliderVisible(visible: Boolean) {
     if (showAlphaPanel != visible) {
-      showAlphaPanel = visible;
-
-      /*
-       * Force recreation.
-       */
-      valShader = null;
-      satShader = null;
-      alphaShader = null;
-      hueBackgroundCache = null;
-      satValBackgroundCache = null;
-
-      requestLayout();
+      showAlphaPanel = visible
+      valShader = null
+      satShader = null
+      alphaShader = null
+      hueBackgroundCache = null
+      satValBackgroundCache = null
+      requestLayout()
     }
   }
 
-  /**
-   * Get color of the tracker slider on the hue and alpha panel.
-   *
-   * @return the color value
-   */
-  public int getSliderTrackerColor() {
-    return sliderTrackerColor;
+  fun getSliderTrackerColor(): Int = sliderTrackerColor
+
+  fun setSliderTrackerColor(color: Int) {
+    sliderTrackerColor = color
+    hueAlphaTrackerPaint.color = sliderTrackerColor
+    invalidate()
   }
 
-  /**
-   * Set the color of the tracker slider on the hue and alpha panel.
-   *
-   * @param color a color value
-   */
-  public void setSliderTrackerColor(int color) {
-    sliderTrackerColor = color;
-    hueAlphaTrackerPaint.setColor(sliderTrackerColor);
-    invalidate();
+  fun getBorderColor(): Int = borderColor
+
+  fun setBorderColor(color: Int) {
+    borderColor = color
+    invalidate()
   }
 
-  /**
-   * Get the color of the border surrounding all panels.
-   */
-  public int getBorderColor() {
-    return borderColor;
+  fun setAlphaSliderText(res: Int) {
+    setAlphaSliderText(context.getString(res))
   }
 
-  /**
-   * Set the color of the border surrounding all panels.
-   *
-   * @param color a color value
-   */
-  public void setBorderColor(int color) {
-    borderColor = color;
-    invalidate();
+  fun getAlphaSliderText(): String? = alphaSliderText
+
+  fun setAlphaSliderText(text: String?) {
+    alphaSliderText = text
+    invalidate()
   }
 
-  /**
-   * Set the text that should be shown in the
-   * alpha slider. Set to null to disable text.
-   *
-   * @param res string resource id.
-   */
-  public void setAlphaSliderText(int res) {
-    String text = getContext().getString(res);
-    setAlphaSliderText(text);
-  }
-
-  /**
-   * Get the current value of the text
-   * that will be shown in the alpha
-   * slider.
-   *
-   * @return the slider text
-   */
-  public String getAlphaSliderText() {
-    return alphaSliderText;
-  }
-
-  /**
-   * Set the text that should be shown in the
-   * alpha slider. Set to null to disable text.
-   *
-   * @param text Text that should be shown.
-   */
-  public void setAlphaSliderText(String text) {
-    alphaSliderText = text;
-    invalidate();
-  }
-
-  public interface OnColorChangedListener {
-
-    void onColorChanged(int newColor);
+  interface OnColorChangedListener {
+    fun onColorChanged(newColor: Int)
   }
 
   private class BitmapCache {
+    var canvas: Canvas? = null
+    var bitmap: Bitmap? = null
+    var value = 0f
+  }
 
-    public Canvas canvas;
-    public Bitmap bitmap;
-    public float value;
+  companion object {
+    private const val DEFAULT_BORDER_COLOR = 0xFF6E6E6E.toInt()
+    private const val DEFAULT_SLIDER_COLOR = 0xFFBDBDBD.toInt()
+
+    private const val HUE_PANEL_WDITH_DP = 30
+    private const val ALPHA_PANEL_HEIGH_DP = 20
+    private const val PANEL_SPACING_DP = 10
+    private const val CIRCLE_TRACKER_RADIUS_DP = 5
+    private const val SLIDER_TRACKER_SIZE_DP = 4
+    private const val SLIDER_TRACKER_OFFSET_DP = 2
+
+    private const val BORDER_WIDTH_PX = 1
   }
 }

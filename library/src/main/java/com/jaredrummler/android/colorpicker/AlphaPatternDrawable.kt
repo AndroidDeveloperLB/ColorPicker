@@ -13,98 +13,82 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package com.jaredrummler.android.colorpicker
 
-package com.jaredrummler.android.colorpicker;
-
-import android.graphics.Bitmap;
-import android.graphics.Bitmap.Config;
-import android.graphics.Canvas;
-import android.graphics.ColorFilter;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.drawable.Drawable;
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
 
 /**
  * This drawable will draw a simple white and gray chessboard pattern.
  * It's the pattern you will often see as a background behind a partly transparent image in many applications.
  */
-class AlphaPatternDrawable extends Drawable {
+internal class AlphaPatternDrawable(private var rectangleSize: Int = 10) : Drawable() {
 
-  private int rectangleSize = 10;
+  private val paint = Paint()
+  private val paintWhite = Paint().apply { color = 0xFFFFFFFF.toInt() }
+  private val paintGray = Paint().apply { color = 0xFFCBCBCB.toInt() }
 
-  private Paint paint = new Paint();
-  private Paint paintWhite = new Paint();
-  private Paint paintGray = new Paint();
+  private var numRectanglesHorizontal = 0
+  private var numRectanglesVertical = 0
 
-  private int numRectanglesHorizontal;
-  private int numRectanglesVertical;
+  private var bitmap: Bitmap? = null
 
-  /**
-   * Bitmap in which the pattern will be cached.
-   * This is so the pattern will not have to be recreated each time draw() gets called.
-   * Because recreating the pattern i rather expensive. I will only be recreated if the size changes.
-   */
-  private Bitmap bitmap;
-
-  AlphaPatternDrawable(int rectangleSize) {
-    this.rectangleSize = rectangleSize;
-    paintWhite.setColor(0xFFFFFFFF);
-    paintGray.setColor(0xFFCBCBCB);
-  }
-
-  @Override public void draw(Canvas canvas) {
-    if (bitmap != null && !bitmap.isRecycled()) {
-      canvas.drawBitmap(bitmap, null, getBounds(), paint);
-    }
-  }
-
-  @Override public int getOpacity() {
-    return 0;
-  }
-
-  @Override public void setAlpha(int alpha) {
-    throw new UnsupportedOperationException("Alpha is not supported by this drawable.");
-  }
-
-  @Override public void setColorFilter(ColorFilter cf) {
-    throw new UnsupportedOperationException("ColorFilter is not supported by this drawable.");
-  }
-
-  @Override protected void onBoundsChange(Rect bounds) {
-    super.onBoundsChange(bounds);
-    int height = bounds.height();
-    int width = bounds.width();
-    numRectanglesHorizontal = (int) Math.ceil((width / rectangleSize));
-    numRectanglesVertical = (int) Math.ceil(height / rectangleSize);
-    generatePatternBitmap();
-  }
-
-  /**
-   * This will generate a bitmap with the pattern as big as the rectangle we were allow to draw on.
-   * We do this to chache the bitmap so we don't need to recreate it each time draw() is called since it takes a few
-   * milliseconds
-   */
-  private void generatePatternBitmap() {
-    if (getBounds().width() <= 0 || getBounds().height() <= 0) {
-      return;
-    }
-
-    bitmap = Bitmap.createBitmap(getBounds().width(), getBounds().height(), Config.ARGB_8888);
-    Canvas canvas = new Canvas(bitmap);
-
-    Rect r = new Rect();
-    boolean verticalStartWhite = true;
-    for (int i = 0; i <= numRectanglesVertical; i++) {
-      boolean isWhite = verticalStartWhite;
-      for (int j = 0; j <= numRectanglesHorizontal; j++) {
-        r.top = i * rectangleSize;
-        r.left = j * rectangleSize;
-        r.bottom = r.top + rectangleSize;
-        r.right = r.left + rectangleSize;
-        canvas.drawRect(r, isWhite ? paintWhite : paintGray);
-        isWhite = !isWhite;
+  override fun draw(canvas: Canvas) {
+    bitmap?.let {
+      if (!it.isRecycled) {
+        canvas.drawBitmap(it, null, bounds, paint)
       }
-      verticalStartWhite = !verticalStartWhite;
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+  override fun setAlpha(alpha: Int) {
+    throw UnsupportedOperationException("Alpha is not supported by this drawable.")
+  }
+
+  override fun setColorFilter(cf: ColorFilter?) {
+    throw UnsupportedOperationException("ColorFilter is not supported by this drawable.")
+  }
+
+  override fun onBoundsChange(bounds: Rect) {
+    super.onBoundsChange(bounds)
+    val height = bounds.height()
+    val width = bounds.width()
+    numRectanglesHorizontal = Math.ceil((width.toFloat() / rectangleSize).toDouble()).toInt()
+    numRectanglesVertical = Math.ceil((height.toFloat() / rectangleSize).toDouble()).toInt()
+    generatePatternBitmap()
+  }
+
+  private fun generatePatternBitmap() {
+    val width = bounds.width()
+    val height = bounds.height()
+    if (width <= 0 || height <= 0) {
+      return
+    }
+
+    bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap!!)
+
+    val r = Rect()
+    var verticalStartWhite = true
+    for (i in 0..numRectanglesVertical) {
+      var isWhite = verticalStartWhite
+      for (j in 0..numRectanglesHorizontal) {
+        r.top = i * rectangleSize
+        r.left = j * rectangleSize
+        r.bottom = r.top + rectangleSize
+        r.right = r.left + rectangleSize
+        canvas.drawRect(r, if (isWhite) paintWhite else paintGray)
+        isWhite = !isWhite
+      }
+      verticalStartWhite = !verticalStartWhite
     }
   }
 }

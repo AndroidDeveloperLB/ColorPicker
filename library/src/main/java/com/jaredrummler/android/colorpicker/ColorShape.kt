@@ -13,17 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package com.jaredrummler.android.colorpicker
 
-package com.jaredrummler.android.colorpicker;
-
-import androidx.annotation.IntDef;
+import androidx.annotation.IntDef
 
 /**
  * The shape of the color preview
  */
-@IntDef({ ColorShape.SQUARE, ColorShape.CIRCLE }) public @interface ColorShape {
-
-  int SQUARE = 0;
-
-  int CIRCLE = 1;
+@Target(AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.FIELD, AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.SOURCE)
+@IntDef(ColorShape.SQUARE, ColorShape.CIRCLE)
+annotation class ColorShape {
+  companion object {
+    const val SQUARE = 0
+    const val CIRCLE = 1
+  }
 }

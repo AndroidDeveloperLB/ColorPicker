@@ -13,296 +13,234 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package com.jaredrummler.android.colorpicker
 
-package com.jaredrummler.android.colorpicker;
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Bundle
+import android.os.Parcelable
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.Toast
+import androidx.annotation.ColorInt
+import androidx.core.content.ContextCompat
+import androidx.core.view.GravityCompat
+import androidx.core.view.ViewCompat
+import java.util.Locale
 
-import android.content.Context;
-import android.content.res.TypedArray;
-import android.graphics.Bitmap;
-import android.graphics.BitmapShader;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.RectF;
-import android.graphics.Shader;
-import android.graphics.drawable.BitmapDrawable;
-import android.graphics.drawable.Drawable;
-import android.os.Bundle;
-import android.os.Parcelable;
-import android.util.AttributeSet;
-import android.util.TypedValue;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.Toast;
-import androidx.annotation.ColorInt;
-import androidx.core.view.GravityCompat;
-import androidx.core.view.ViewCompat;
-import java.util.Locale;
+open class ColorPanelView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyle: Int = 0
+) : View(context, attrs, defStyle) {
 
-/**
- * This class draws a panel which which will be filled with a color which can be set. It can be used to show the
- * currently selected color which you will get from the {@link ColorPickerView}.
- */
-public class ColorPanelView extends View {
+  private var alphaPattern: Drawable? = null
+  private lateinit var borderPaint: Paint
+  private lateinit var colorPaint: Paint
+  private var alphaPaint: Paint? = null
+  private var originalPaint: Paint? = null
+  private var drawingRect: Rect? = null
+  private var colorRect: Rect? = null
+  private var centerRect = RectF()
+  private var showOldColor = false
 
-  private final static int DEFAULT_BORDER_COLOR = 0xFF6E6E6E;
-
-  private Drawable alphaPattern;
-  private Paint borderPaint;
-  private Paint colorPaint;
-  private Paint alphaPaint;
-  private Paint originalPaint;
-  private Rect drawingRect;
-  private Rect colorRect;
-  private RectF centerRect = new RectF();
-  private boolean showOldColor;
-
-  /* The width in pixels of the border surrounding the color panel. */
-  private int borderWidthPx;
-  private int borderColor = DEFAULT_BORDER_COLOR;
-  private int color = Color.BLACK;
-  private int shape;
-
-  public ColorPanelView(Context context) {
-    this(context, null);
-  }
-
-  public ColorPanelView(Context context, AttributeSet attrs) {
-    this(context, attrs, 0);
-  }
-
-  public ColorPanelView(Context context, AttributeSet attrs, int defStyle) {
-    super(context, attrs, defStyle);
-    init(context, attrs);
-  }
-
-  @Override public Parcelable onSaveInstanceState() {
-    Bundle state = new Bundle();
-    state.putParcelable("instanceState", super.onSaveInstanceState());
-    state.putInt("color", color);
-    return state;
-  }
-
-  @Override public void onRestoreInstanceState(Parcelable state) {
-    if (state instanceof Bundle) {
-      Bundle bundle = (Bundle) state;
-      color = bundle.getInt("color");
-      state = bundle.getParcelable("instanceState");
+  private var borderWidthPx = 0
+  var borderColor: Int = DEFAULT_BORDER_COLOR
+    set(value) {
+      field = value
+      invalidate()
     }
-    super.onRestoreInstanceState(state);
+  var color: Int = Color.BLACK
+    set(value) {
+      field = value
+      invalidate()
+    }
+  @ColorShape
+  var shape: Int = ColorShape.CIRCLE
+    set(value) {
+      field = value
+      invalidate()
+    }
+
+  init {
+    init(context, attrs)
   }
 
-  private void init(Context context, AttributeSet attrs) {
-    TypedArray a = getContext().obtainStyledAttributes(attrs, R.styleable.ColorPanelView);
-    shape = a.getInt(R.styleable.ColorPanelView_cpv_colorShape, ColorShape.CIRCLE);
-    showOldColor = a.getBoolean(R.styleable.ColorPanelView_cpv_showOldColor, false);
+  override fun onSaveInstanceState(): Parcelable {
+    return Bundle().apply {
+      putParcelable("instanceState", super.onSaveInstanceState())
+      putInt("color", color)
+    }
+  }
+
+  override fun onRestoreInstanceState(state: Parcelable?) {
+    var restoredState = state
+    if (restoredState is Bundle) {
+      color = restoredState.getInt("color")
+      restoredState = restoredState.getParcelable("instanceState")
+    }
+    super.onRestoreInstanceState(restoredState)
+  }
+
+  private fun init(context: Context, attrs: AttributeSet?) {
+    val a = context.obtainStyledAttributes(attrs, R.styleable.ColorPanelView)
+    shape = a.getInt(R.styleable.ColorPanelView_cpv_colorShape, ColorShape.CIRCLE)
+    showOldColor = a.getBoolean(R.styleable.ColorPanelView_cpv_showOldColor, false)
     if (showOldColor && shape != ColorShape.CIRCLE) {
-      throw new IllegalStateException("Color preview is only available in circle mode");
+      throw IllegalStateException("Color preview is only available in circle mode")
     }
-    borderColor = a.getColor(R.styleable.ColorPanelView_cpv_borderColor, DEFAULT_BORDER_COLOR);
-    a.recycle();
+    borderColor = a.getColor(R.styleable.ColorPanelView_cpv_borderColor, DEFAULT_BORDER_COLOR)
+    a.recycle()
+
     if (borderColor == DEFAULT_BORDER_COLOR) {
-      // If no specific border color has been set we take the default secondary text color as border/slider color.
-      // Thus it will adopt to theme changes automatically.
-      final TypedValue value = new TypedValue();
-      TypedArray typedArray =
-          context.obtainStyledAttributes(value.data, new int[] { android.R.attr.textColorSecondary });
-      borderColor = typedArray.getColor(0, borderColor);
-      typedArray.recycle();
+      val value = TypedValue()
+      val typedArray = context.obtainStyledAttributes(value.data, intArrayOf(android.R.attr.textColorSecondary))
+      borderColor = typedArray.getColor(0, borderColor)
+      typedArray.recycle()
     }
-    borderWidthPx = DrawingUtils.dpToPx(context, 1);
-    borderPaint = new Paint();
-    borderPaint.setAntiAlias(true);
-    colorPaint = new Paint();
-    colorPaint.setAntiAlias(true);
+    borderWidthPx = DrawingUtils.dpToPx(context, 1f)
+    borderPaint = Paint().apply { isAntiAlias = true }
+    colorPaint = Paint().apply { isAntiAlias = true }
     if (showOldColor) {
-      originalPaint = new Paint();
+      originalPaint = Paint()
     }
     if (shape == ColorShape.CIRCLE) {
-      Bitmap bitmap = ((BitmapDrawable) context.getResources().getDrawable(R.drawable.cpv_alpha)).getBitmap();
-      alphaPaint = new Paint();
-      alphaPaint.setAntiAlias(true);
-      BitmapShader shader = new BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
-      alphaPaint.setShader(shader);
+      val drawable = ContextCompat.getDrawable(context, R.drawable.cpv_alpha) as BitmapDrawable
+      val bitmap = drawable.bitmap
+      alphaPaint = Paint().apply { isAntiAlias = true }
+      val shader = BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+      alphaPaint?.shader = shader
     }
   }
 
-  @Override protected void onDraw(Canvas canvas) {
-    borderPaint.setColor(borderColor);
-    colorPaint.setColor(color);
+  override fun onDraw(canvas: Canvas) {
+    borderPaint.color = borderColor
+    colorPaint.color = color
     if (shape == ColorShape.SQUARE) {
-      if (borderWidthPx > 0) {
-        canvas.drawRect(drawingRect, borderPaint);
+      drawingRect?.let { dRect ->
+        if (borderWidthPx > 0) {
+          canvas.drawRect(dRect, borderPaint)
+        }
+        alphaPattern?.draw(canvas)
+        colorRect?.let { canvas.drawRect(it, colorPaint) }
       }
-      if (alphaPattern != null) {
-        alphaPattern.draw(canvas);
-      }
-      canvas.drawRect(colorRect, colorPaint);
     } else if (shape == ColorShape.CIRCLE) {
-      final int outerRadius = getMeasuredWidth() / 2;
+      val outerRadius = measuredWidth / 2f
+      val cx = measuredWidth / 2f
+      val cy = measuredHeight / 2f
       if (borderWidthPx > 0) {
-        canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, outerRadius, borderPaint);
+        canvas.drawCircle(cx, cy, outerRadius, borderPaint)
       }
       if (Color.alpha(color) < 255) {
-        canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, outerRadius - borderWidthPx, alphaPaint);
+        alphaPaint?.let { canvas.drawCircle(cx, cy, outerRadius - borderWidthPx, it) }
       }
       if (showOldColor) {
-        canvas.drawArc(centerRect, 90, 180, true, originalPaint);
-        canvas.drawArc(centerRect, 270, 180, true, colorPaint);
+        originalPaint?.let { canvas.drawArc(centerRect, 90f, 180f, true, it) }
+        canvas.drawArc(centerRect, 270f, 180f, true, colorPaint)
       } else {
-        canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, outerRadius - borderWidthPx, colorPaint);
+        canvas.drawCircle(cx, cy, outerRadius - borderWidthPx, colorPaint)
       }
     }
   }
 
-  @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     if (shape == ColorShape.SQUARE) {
-      int width = MeasureSpec.getSize(widthMeasureSpec);
-      int height = MeasureSpec.getSize(heightMeasureSpec);
-      setMeasuredDimension(width, height);
+      val width = MeasureSpec.getSize(widthMeasureSpec)
+      val height = MeasureSpec.getSize(heightMeasureSpec)
+      setMeasuredDimension(width, height)
     } else if (shape == ColorShape.CIRCLE) {
-      super.onMeasure(widthMeasureSpec, widthMeasureSpec);
-      setMeasuredDimension(getMeasuredWidth(), getMeasuredWidth());
+      super.onMeasure(widthMeasureSpec, widthMeasureSpec)
+      setMeasuredDimension(measuredWidth, measuredWidth)
     } else {
-      super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
   }
 
-  @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-    super.onSizeChanged(w, h, oldw, oldh);
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
     if (shape == ColorShape.SQUARE || showOldColor) {
-      drawingRect = new Rect();
-      drawingRect.left = getPaddingLeft();
-      drawingRect.right = w - getPaddingRight();
-      drawingRect.top = getPaddingTop();
-      drawingRect.bottom = h - getPaddingBottom();
+      drawingRect = Rect().apply {
+        left = paddingLeft
+        right = w - paddingRight
+        top = paddingTop
+        bottom = h - paddingBottom
+      }
       if (showOldColor) {
-        setUpCenterRect();
+        setUpCenterRect()
       } else {
-        setUpColorRect();
+        setUpColorRect()
       }
     }
   }
 
-  private void setUpCenterRect() {
-    final Rect dRect = drawingRect;
-    int left = dRect.left + borderWidthPx;
-    int top = dRect.top + borderWidthPx;
-    int bottom = dRect.bottom - borderWidthPx;
-    int right = dRect.right - borderWidthPx;
-    centerRect = new RectF(left, top, right, bottom);
-  }
-
-  private void setUpColorRect() {
-    final Rect dRect = drawingRect;
-    int left = dRect.left + borderWidthPx;
-    int top = dRect.top + borderWidthPx;
-    int bottom = dRect.bottom - borderWidthPx;
-    int right = dRect.right - borderWidthPx;
-    colorRect = new Rect(left, top, right, bottom);
-    alphaPattern = new AlphaPatternDrawable(DrawingUtils.dpToPx(getContext(), 4));
-    alphaPattern.setBounds(Math.round(colorRect.left), Math.round(colorRect.top), Math.round(colorRect.right),
-        Math.round(colorRect.bottom));
-  }
-
-  /**
-   * Get the color currently show by this view.
-   *
-   * @return the color value
-   */
-  public int getColor() {
-    return color;
-  }
-
-  /**
-   * Set the color that should be shown by this view.
-   *
-   * @param color the color value
-   */
-  public void setColor(int color) {
-    this.color = color;
-    invalidate();
-  }
-
-  /**
-   * Set the original color. This is only used for previewing colors.
-   *
-   * @param color The original color
-   */
-  public void setOriginalColor(@ColorInt int color) {
-    if (originalPaint != null) {
-      originalPaint.setColor(color);
+  private fun setUpCenterRect() {
+    drawingRect?.let { dRect ->
+      val left = dRect.left + borderWidthPx
+      val top = dRect.top + borderWidthPx
+      val bottom = dRect.bottom - borderWidthPx
+      val right = dRect.right - borderWidthPx
+      centerRect = RectF(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
     }
   }
 
-  /**
-   * @return the color of the border surrounding the panel.
-   */
-  public int getBorderColor() {
-    return borderColor;
+  private fun setUpColorRect() {
+    drawingRect?.let { dRect ->
+      val left = dRect.left + borderWidthPx
+      val top = dRect.top + borderWidthPx
+      val bottom = dRect.bottom - borderWidthPx
+      val right = dRect.right - borderWidthPx
+      colorRect = Rect(left, top, right, bottom)
+      alphaPattern = AlphaPatternDrawable(DrawingUtils.dpToPx(context, 4f)).apply {
+        setBounds(colorRect!!.left, colorRect!!.top, colorRect!!.right, colorRect!!.bottom)
+      }
+    }
   }
 
-  /**
-   * Set the color of the border surrounding the panel.
-   *
-   * @param color the color value
-   */
-  public void setBorderColor(int color) {
-    borderColor = color;
-    invalidate();
+  fun setOriginalColor(@ColorInt color: Int) {
+    originalPaint?.color = color
   }
 
-  /**
-   * Get the shape
-   *
-   * @return Either {@link ColorShape#SQUARE} or {@link ColorShape#CIRCLE}.
-   */
-  @ColorShape public int getShape() {
-    return shape;
-  }
-
-  /**
-   * Set the shape.
-   *
-   * @param shape Either {@link ColorShape#SQUARE} or {@link ColorShape#CIRCLE}.
-   */
-  public void setShape(@ColorShape int shape) {
-    this.shape = shape;
-    invalidate();
-  }
-
-  /**
-   * Show a toast message with the hex color code below the view.
-   */
-  public void showHint() {
-    final int[] screenPos = new int[2];
-    final Rect displayFrame = new Rect();
-    getLocationOnScreen(screenPos);
-    getWindowVisibleDisplayFrame(displayFrame);
-    final Context context = getContext();
-    final int width = getWidth();
-    final int height = getHeight();
-    final int midy = screenPos[1] + height / 2;
-    int referenceX = screenPos[0] + width / 2;
+  fun showHint() {
+    val screenPos = IntArray(2)
+    val displayFrame = Rect()
+    getLocationOnScreen(screenPos)
+    getWindowVisibleDisplayFrame(displayFrame)
+    val context = context
+    val width = width
+    val height = height
+    val midy = screenPos[1] + height / 2
+    var referenceX = screenPos[0] + width / 2
     if (ViewCompat.getLayoutDirection(this) == ViewCompat.LAYOUT_DIRECTION_LTR) {
-      final int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-      referenceX = screenWidth - referenceX; // mirror
+      val screenWidth = context.resources.displayMetrics.widthPixels
+      referenceX = screenWidth - referenceX
     }
-    StringBuilder hint = new StringBuilder("#");
+    val hint = StringBuilder("#")
     if (Color.alpha(color) != 255) {
-      hint.append(Integer.toHexString(color).toUpperCase(Locale.ENGLISH));
+      hint.append(Integer.toHexString(color).uppercase(Locale.ENGLISH))
     } else {
-      hint.append(String.format("%06X", 0xFFFFFF & color).toUpperCase(Locale.ENGLISH));
+      hint.append(String.format(Locale.ENGLISH, "%06X", 0xFFFFFF and color).uppercase(Locale.ENGLISH))
     }
-    Toast cheatSheet = Toast.makeText(context, hint.toString(), Toast.LENGTH_SHORT);
+    val cheatSheet = Toast.makeText(context, hint.toString(), Toast.LENGTH_SHORT)
     if (midy < displayFrame.height()) {
-      // Show along the top; follow action buttons
-      cheatSheet.setGravity(Gravity.TOP | GravityCompat.END, referenceX, screenPos[1] + height - displayFrame.top);
+      cheatSheet.setGravity(Gravity.TOP or GravityCompat.END, referenceX, screenPos[1] + height - displayFrame.top)
     } else {
-      // Show along the bottom center
-      cheatSheet.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, height);
+      cheatSheet.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, height)
     }
-    cheatSheet.show();
+    cheatSheet.show()
+  }
+
+  companion object {
+    private const val DEFAULT_BORDER_COLOR = 0xFF6E6E6E.toInt()
   }
 }
