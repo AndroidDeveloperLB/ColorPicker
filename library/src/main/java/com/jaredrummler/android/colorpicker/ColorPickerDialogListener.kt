@@ -27,12 +27,12 @@ interface ColorPickerDialogListener {
    * @param dialogId The dialog id used to create the dialog instance.
    * @param color The selected color
    */
-  fun onColorSelected(dialogId: Int, @ColorInt color: Int)
+  fun onColorSelected(dialogId: Int, @ColorInt color: Int) {}
 
   /**
    * Callback that is invoked when the color picker dialog was dismissed.
    *
    * @param dialogId The dialog id used to create the dialog instance.
    */
-  fun onDialogDismissed(dialogId: Int)
+  fun onDialogDismissed(dialogId: Int) {}
 }
